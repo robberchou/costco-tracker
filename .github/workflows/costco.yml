@@ -6,6 +6,12 @@ on:
     - cron: '15 8 * * *'
       timezone: 'Asia/Taipei'
 
+    - cron: '0 13 * * *'
+      timezone: 'Asia/Taipei'
+
+    - cron: '0 17 * * *'
+      timezone: 'Asia/Taipei'
+
   workflow_dispatch:
 
 permissions:
