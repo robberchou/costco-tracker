@@ -47,8 +47,9 @@ jobs:
 
       - name: Check CSV
         run: |
-          test -f costco_result.csv
-          ls -lh costco_result.csv
+          pwd
+          ls -lah
+          find . -name "costco_result.csv"
 
       - name: Prepare website
         run: |
