@@ -1,0 +1,48 @@
+
+name: Costco Manual CSV Deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'costco_result.csv'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Prepare website
+        run: |
+          mkdir -p site
+          cp index.html site/
+          cp costco_result.csv site/
+
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
