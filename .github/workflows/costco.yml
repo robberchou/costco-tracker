@@ -27,9 +27,10 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: main
+          fetch-depth: 1
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.13'
 
@@ -42,7 +43,12 @@ jobs:
         run: python -m playwright install --with-deps chromium
 
       - name: Run Costco Checker
-        run: python costco_checker.py
+        run: python costco_check.py
+
+      - name: Check CSV
+        run: |
+          test -f costco_result.csv
+          ls -lh costco_result.csv
 
       - name: Prepare website
         run: |
@@ -58,6 +64,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+
     environment:
       name: github-pages
 
