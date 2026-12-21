@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Costco 商品追蹤結果</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --warn-bg: #fee2e2;
+      --warn-text: #991b1b;
+      --info-bg: #fef3c7;
+      --info-text: #92400e;
+      --accent: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: "Microsoft JhengHei", "PingFang TC", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+    }
+    .meta {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    input[type="search"], select, button, label.btn {
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+      color: var(--text);
+    }
+    input[type="search"] {
+      min-width: 240px;
+      flex: 1;
+    }
+    button, label.btn {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    input[type="file"] { display: none; }
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .stat-pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #f3f4f6;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+    th {
+      background: #f9fafb;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+    }
+    tr:last-child td { border-bottom: none; }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .badge-info { background: var(--info-bg); color: var(--info-text); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .notice {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Costco 商品追蹤結果（costco_result.csv）</h1>
+      <div class="meta" id="statusText">載入中...</div>
+    </header>
+
+    <div class="toolbar">
+      <input type="search" id="searchInput" placeholder="搜尋品名或網址..." />
+      <select id="stockFilter">
+        <option value="">全部庫存狀態</option>
+        <option value="無缺貨">無缺貨</option>
+        <option value="缺貨">缺貨</option>
+        <option value="無法判斷">無法判斷</option>
+      </select>
+      <select id="discountFilter">
+        <option value="">全部折扣狀態</option>
+        <option value="商品折扣">商品折扣</option>
+        <option value="無折扣">無折扣</option>
+      </select>
+      <button class="primary" id="reloadBtn" type="button">重新載入 CSV</button>
+      <label class="btn" for="csvFileInput">選擇本機 CSV</label>
+      <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+    </div>
+
+    <div class="stats" id="statsBar"></div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr id="tableHead"></tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="notice" id="noticeText">
+      若直接用 <code>file://</code> 開啟瀏覽器被擋 `fetch`，可改用「選擇本機 CSV」，或透過本機 HTTP 伺服器開啟同資料夾。
+    </div>
+  </div>
+
+  <script>
+    const CSV_FILENAME = "costco_result.csv";
+    let headers = [];
+    let rows = [];
+
+    // 支援引號、逗號與換行的 RFC 4180 簡易解析
+    function parseCSV(text) {
+      const clean = text.replace(/^\uFEFF/, "");
+      const records = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        const next = clean[i + 1];
+
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            field += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            field += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ",") {
+            row.push(field.trim());
+            field = "";
+          } else if (ch === "\r" && next === "\n") {
+            row.push(field.trim());
+            records.push(row);
+            row = [];
+            field = "";
+            i++;
+          } else if (ch === "\n" || ch === "\r") {
+            row.push(field.trim());
+            records.push(row);
+            row = [];
+            field = "";
+          } else {
+            field += ch;
+          }
+        }
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field.trim());
+        records.push(row);
+      }
+      return records.filter(r => r.some(cell => cell !== ""));
+    }
+
+    function renderBadge(colName, value) {
+      if (colName === "是否缺貨") {
+        if (value === "無缺貨") return `<span class="badge badge-ok">${escapeHtml(value)}</span>`;
+        if (value === "缺貨") return `<span class="badge badge-warn">${escapeHtml(value)}</span>`;
+        return `<span class="badge badge-info">${escapeHtml(value)}</span>`;
+      }
+      if (colName === "是否有商品折扣") {
+        if (value === "商品折扣") return `<span class="badge badge-ok">${escapeHtml(value)}</span>`;
+        return `<span class="badge badge-info">${escapeHtml(value)}</span>`;
+      }
+      return escapeHtml(value);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function updateStats(filtered) {
+      const stockCol = headers.indexOf("是否缺貨");
+      const discountCol = headers.indexOf("是否有商品折扣");
+      const total = filtered.length;
+      const inStock = stockCol >= 0 ? filtered.filter(r => r[stockCol] === "無缺貨").length : 0;
+      const outStock = stockCol >= 0 ? filtered.filter(r => r[stockCol] === "缺貨").length : 0;
+      const unknown = stockCol >= 0 ? filtered.filter(r => r[stockCol] === "無法判斷").length : 0;
+      const discounted = discountCol >= 0 ? filtered.filter(r => r[discountCol] === "商品折扣").length : 0;
+
+      document.getElementById("statsBar").innerHTML = `
+        <span class="stat-pill">顯示：<strong>${total}</strong> / ${rows.length} 筆</span>
+        <span class="stat-pill">無缺貨：<strong>${inStock}</strong></span>
+        <span class="stat-pill">缺貨：<strong>${outStock}</strong></span>
+        <span class="stat-pill">無法判斷：<strong>${unknown}</strong></span>
+        <span class="stat-pill">商品折扣：<strong>${discounted}</strong></span>
+      `;
+    }
+
+    function renderTable() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const stockVal = document.getElementById("stockFilter").value;
+      const discountVal = document.getElementById("discountFilter").value;
+
+      const stockCol = headers.indexOf("是否缺貨");
+      const discountCol = headers.indexOf("是否有商品折扣");
+      const urlCol = headers.indexOf("網址");
+
+      document.getElementById("tableHead").innerHTML =
+        headers.map(h => `<th>${escapeHtml(h)}</th>`).join("");
+
+      const filtered = rows.filter(r => {
+        const matchQ = !q || r.some(cell => String(cell).toLowerCase().includes(q));
+        const matchStock = !stockVal || (stockCol >= 0 && r[stockCol] === stockVal);
+        const matchDiscount = !discountVal || (discountCol >= 0 && r[discountCol] === discountVal);
+        return matchQ && matchStock && matchDiscount;
+      });
+
+      updateStats(filtered);
+
+      const tbody = document.getElementById("tableBody");
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="${Math.max(headers.length, 1)}" style="text-align:center;color:#6b7280;">無符合資料</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => {
+        const tds = headers.map((h, idx) => {
+          const val = r[idx] ?? "";
+          if (idx === urlCol && /^https?:\/\//i.test(val)) {
+            return `<td><a href="${escapeHtml(val)}" target="_blank" rel="noopener noreferrer">開啟連結</a></td>`;
+          }
+          if (h === "是否缺貨" || h === "是否有商品折扣") {
+            return `<td>${renderBadge(h, val)}</td>`;
+          }
+          return `<td>${escapeHtml(val)}</td>`;
+        }).join("");
+        return `<tr>${tds}</tr>`;
+      }).join("");
+    }
+
+    function loadCSVText(text, sourceLabel) {
+      const records = parseCSV(text);
+      if (!records.length) {
+        headers = [];
+        rows = [];
+        renderTable();
+        document.getElementById("statusText").textContent = "CSV 為空";
+        return;
+      }
+      headers = records[0];
+      rows = records.slice(1);
+      renderTable();
+      document.getElementById("statusText").textContent = `來源：${sourceLabel}（${new Date().toLocaleString("zh-TW")}）`;
+    }
+
+    async function fetchDefaultCSV() {
+      try {
+        const res = await fetch(`${CSV_FILENAME}?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        loadCSVText(text, CSV_FILENAME);
+      } catch (err) {
+        document.getElementById("statusText").textContent = `無法自動讀取 ${CSV_FILENAME}（${err.message}）`;
+      }
+    }
+
+    document.getElementById("searchInput").addEventListener("input", renderTable);
+    document.getElementById("stockFilter").addEventListener("change", renderTable);
+    document.getElementById("discountFilter").addEventListener("change", renderTable);
+    document.getElementById("reloadBtn").addEventListener("click", fetchDefaultCSV);
+    document.getElementById("csvFileInput").addEventListener("change", e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => loadCSVText(String(reader.result || ""), file.name);
+      reader.readAsText(file, "utf-8");
+    });
+
+    fetchDefaultCSV();
+  </script>
+</body>
+</html>
