@@ -7,12 +7,22 @@ Costco Taiwan 商品資訊檢查
 import csv
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
 BASE_DIR = Path(__file__).resolve().parent
 INPUT_FILE = BASE_DIR / "urls.txt"
 OUTPUT_FILE = BASE_DIR / "costco_result.csv"
+
+TZ_UTC8 = timezone(timedelta(hours=8))
+FIELDNAMES = [
+    "品名",
+    "是否有商品折扣",
+    "是否缺貨",
+    "網址",
+    "抓取日期(UTC+8)",
+]
 
 HEADLESS = True          # 若網站擋住機器人，可改成 False
 PAGE_TIMEOUT = 60000
@@ -174,11 +184,14 @@ def get_product_info(page, url):
     else:
         stock = "無法判斷"
 
+    fetched_at = datetime.now(TZ_UTC8).strftime("%Y-%m-%d %H:%M:%S")
+
     return {
         "品名": name,
         "是否有商品折扣": discount,
         "是否缺貨": stock,
-        "網址": url
+        "網址": url,
+        "抓取日期(UTC+8)": fetched_at,
     }
 
 
@@ -212,25 +225,25 @@ def main():
                 print(
                     f"  品名：{result['品名']}\n"
                     f"  折扣：{result['是否有商品折扣']}\n"
-                    f"  庫存：{result['是否缺貨']}"
+                    f"  庫存：{result['是否缺貨']}\n"
+                    f"  抓取日期(UTC+8)：{result['抓取日期(UTC+8)']}"
                 )
             except Exception as exc:
+                fetched_at = datetime.now(TZ_UTC8).strftime("%Y-%m-%d %H:%M:%S")
                 print(f"  查詢失敗：{exc}")
                 results.append({
                     "品名": "查詢失敗",
                     "是否有商品折扣": "無法判斷",
                     "是否缺貨": "無法判斷",
-                    "網址": url
+                    "網址": url,
+                    "抓取日期(UTC+8)": fetched_at,
                 })
             time.sleep(2)  # 降低連續請求頻率
 
         browser.close()
 
     with OUTPUT_FILE.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=["品名", "是否有商品折扣", "是否缺貨", "網址"]
-        )
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
         writer.writerows(results)
 
